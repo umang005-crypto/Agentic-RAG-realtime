@@ -1,0 +1,36 @@
+# Core - compatible versions for Python 3.12 + langchain 1.x
+langchain==1.5.2
+langchain-core==0.3.26
+langchain-community==0.3.12
+langchain-openai==0.1.6
+langchain-groq==0.2.2
+langgraph==0.2.50
+
+# Vector store & embeddings
+faiss-cpu==1.8.0
+sentence-transformers==3.3.1
+torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
+
+# Tools
+yfinance==0.2.51
+tavily-python==0.7.7
+requests==2.32.3
+
+# Config
+python-dotenv==1.0.1
+
+# CLI
+rich==13.9.4
+
+# Web API (Vercel)
+fastapi==0.115.0
+mangum==0.17.0
+pydantic==2.9.2
+uvicorn==0.32.0
+
+# Testing
+pytest==8.3.4
+pytest-mock==3.14.0
+
+# Local LLM (Ollama)
+langchain-ollama==0.3.1

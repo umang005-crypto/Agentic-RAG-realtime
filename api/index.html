@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agentic RAG - AI Research Assistant</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f8f9fa;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background: #1a1a2e;
+            color: white;
+            padding: 1.5rem 2rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        header h1 { font-size: 1.5rem; font-weight: 600; }
+        header p { opacity: 0.8; margin-top: 0.25rem; font-size: 0.9rem; }
+        main { flex: 1; padding: 2rem; max-width: 800px; width: 100%; margin: 0 auto; }
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            margin-bottom: 1.5rem;
+        }
+        .input-group { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+        .input-group select, .input-group input {
+            padding: 0.75rem 1rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        .input-group input[type="text"] { flex: 1; }
+        .input-group select { width: 180px; }
+        button {
+            background: #1a1a2e;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover { background: #2d2d4a; }
+        button:disabled { background: #999; cursor: not-allowed; }
+        .response { white-space: pre-wrap; font-family: 'Monaco', 'Menlo', monospace; font-size: 0.9rem; line-height: 1.6; }
+        .response .box { background: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 1rem; margin: 0.5rem 0; }
+        .sources { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e0e0e0; font-size: 0.85rem; color: #666; }
+        .sources strong { color: #333; }
+        .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
+        .tool { background: #e8f0fe; color: #1a73e8; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.8rem; }
+        .tool.failed { background: #fce8e6; color: #d93025; }
+        .examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+        .example { background: #f0f0f0; padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.85rem; cursor: pointer; transition: background 0.2s; }
+        .example:hover { background: #e0e0e0; }
+        .loading { display: none; text-align: center; padding: 2rem; color: #666; }
+        .loading.show { display: block; }
+        .spinner { border: 3px solid #e0e0e0; border-top: 3px solid #1a1a2e; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 1rem; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .error { background: #fce8e6; color: #d93025; padding: 1rem; border-radius: 8px; margin: 1rem 0; }
+    </style>
+</head>
+<body>
+    <header>
+        <h1>🔍 Agentic RAG</h1>
+        <p>AI Research Assistant with Real-Time Tools</p>
+    </header>
+
+    <main>
+        <div class="card">
+            <div class="input-group">
+                <select id="provider">
+                    <option value="groq">Groq (Free) - llama-3.3-70b-versatile</option>
+                    <option value="openai">OpenAI - gpt-4o-mini</option>
+                </select>
+                <input type="text" id="model" placeholder="Model (optional, overrides default)">
+            </div>
+            <div class="input-group">
+                <input type="text" id="query" placeholder="Ask a question... (e.g., 'What is AAPL stock price?' or 'What does our AI strategy say about GPU budget?')">
+                <button id="submit">Ask</button>
+            </div>
+            <div class="examples">
+                <span class="example" data-q="What is the current price of AAPL?">AAPL stock price</span>
+                <span class="example" data-q="What does our AI strategy document say about adoption phases?">AI strategy GPU budget</span>
+                <span class="example" data-q="What is NVDA's price and what does our strategy say about GPU spending?">NVDA + strategy</span>
+                <span class="example" data-q="Give me background on transformer neural networks">Transformers (Wikipedia)</span>
+            </div>
+        </div>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>Thinking...</p>
+        </div>
+
+        <div id="error" class="error" style="display: none;"></div>
+
+        <div class="card" id="result" style="display: none;">
+            <div class="response" id="response"></div>
+            <div class="sources" id="sources"></div>
+        </div>
+    </main>
+
+    <script>
+        const API_BASE = '';
+
+        document.getElementById('submit').addEventListener('click', ask);
+        document.getElementById('query').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') ask();
+        });
+        document.querySelectorAll('.example').forEach(el => {
+            el.addEventListener('click', () => {
+                document.getElementById('query').value = el.dataset.q;
+                ask();
+            });
+        });
+
+        async function ask() {
+            const query = document.getElementById('query').value.trim();
+            if (!query) return;
+
+            const provider = document.getElementById('provider').value;
+            const model = document.getElementById('model').value.trim() || undefined;
+
+            document.getElementById('submit').disabled = true;
+            document.getElementById('loading').classList.add('show');
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('result').style.display = 'none';
+
+            try {
+                const res = await fetch(`${API_BASE}/query`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ query, provider, model, reindex: false, memory: true })
+                });
+
+                const data = await res.json();
+
+                if (!res.ok) {
+                    throw new Error(data.detail || 'Request failed');
+                }
+
+                document.getElementById('response').textContent = data.formatted;
+                document.getElementById('sources').innerHTML = `
+                    <strong>Provider:</strong> ${data.provider} (${data.model})<br>
+                    <strong>Tools used:</strong> ${data.tools_used.join(', ') || 'none'}<br>
+                    ${data.tools_failed.length ? `<strong style="color:#d93025">Tools failed:</strong> ${data.tools_failed.join(', ')}<br>` : ''}
+                    ${data.sources.length ? `<strong>Sources:</strong> ${data.sources.join(', ')}` : ''}
+                `;
+                document.getElementById('result').style.display = 'block';
+
+            } catch (err) {
+                document.getElementById('error').textContent = err.message;
+                document.getElementById('error').style.display = 'block';
+            } finally {
+                document.getElementById('submit').disabled = false;
+                document.getElementById('loading').classList.remove('show');
+            }
+        }
+    </script>
+</body>
+</html>
