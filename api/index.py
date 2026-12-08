@@ -176,6 +176,7 @@ async def run_query(req: QueryRequest):
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         error_str = str(e).lower()
+        # Check for specific known error types first
         if "thought_signature" in error_str or "function call" in error_str:
             return JSONResponse(
                 status_code=200,
@@ -186,8 +187,40 @@ async def run_query(req: QueryRequest):
                     "sources": []
                 }
             )
-        logger.exception("Query failed")
-        raise HTTPException(status_code=500, detail=str(e))
+        # Check for quota/exhaustion errors
+        elif "quota" in error_str or "rate limit" in error_str or "429" in error_str:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "answer": "The AI service is currently at capacity. Please try again in a few moments.",
+                    "tools_used": [],
+                    "tools_failed": [],
+                    "sources": []
+                }
+            )
+        # Check for timeout errors
+        elif "timed out" in error_str or "timeout" in error_str:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "answer": "The request timed out. Please try again with a simpler query.",
+                    "tools_used": [],
+                    "tools_failed": [],
+                    "sources": []
+                }
+            )
+        # Fallback: return a generic friendly message
+        else:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "answer": "An error occurred while processing your request. Please try again.",
+                    "tools_used": [],
+                    "tools_failed": [],
+                    "sources": []
+                }
+            )
+        # Do NOT log.exception here since we're returning a friendly response
 
 
 @app.get("/debug/llm")
