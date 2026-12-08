@@ -125,7 +125,7 @@ def _create_llm(settings: Settings):
             model=settings.llm_model,
             temperature=0,
             google_api_key=settings.llm_api_key,
-            timeout=20,
+            timeout=40,
             max_retries=1,
             transport="rest",
         )
