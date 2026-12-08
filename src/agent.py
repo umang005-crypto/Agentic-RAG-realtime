@@ -1,11 +1,10 @@
 """src/agent.py — builds the tool-calling agent executor."""
 
 from datetime import date
-from typing import List
+from typing import List, Optional
 
 from langgraph.prebuilt import create_react_agent
 from langgraph.checkpoint.memory import MemorySaver
-from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_core.tools import BaseTool
 
 
@@ -44,7 +43,7 @@ def create_agent(
 ) -> object:
     system_prompt = _build_system_prompt(tools)
 
-    checkpointer = MemorySaver()
+    checkpointer: Optional[MemorySaver] = MemorySaver() if memory else None
     agent = create_react_agent(llm, tools, prompt=system_prompt, checkpointer=checkpointer)
 
     return agent

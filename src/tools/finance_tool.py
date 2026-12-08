@@ -1,10 +1,11 @@
-"""src/tools/finance_tool.py — live stock data via yfinance."""
+"""src/tools/finance_tool.py — live stock data via lightweight HTTP requests."""
 
 import logging
 import re
 from datetime import datetime, timezone
+from typing import Optional
 
-import yfinance as yf
+import requests
 from langchain_core.tools import Tool
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,12 @@ _NAME_TO_TICKER = {
     "jpmorgan": "JPM", "walmart": "WMT",
 }
 
+_YAHOO_URLS = (
+    "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}",
+    "https://query2.finance.yahoo.com/v8/finance/chart/{symbol}",
+)
+_HEADERS = {"User-Agent": "Mozilla/5.0"}
+
 
 def _resolve_ticker(text: str) -> str:
     """Company name -> ticker (whole-word match); otherwise assume it is already a ticker."""
@@ -26,24 +33,30 @@ def _resolve_ticker(text: str) -> str:
     return s.upper()
 
 
-def _safe_attr(obj, attr):
-    try:
-        return getattr(obj, attr)
-    except Exception:
-        return None
-
-
-def _fmt_money(value, currency: str) -> str:
+def _fmt_money(value: Optional[float], currency: str) -> str:
     return "N/A" if value is None else f"{value:,.2f} {currency}"
 
 
-def _fmt_cap(cap, currency: str) -> str:
-    if cap is None:
-        return "N/A"
-    for limit, suffix in ((1e12, "T"), (1e9, "B"), (1e6, "M")):
-        if cap >= limit:
-            return f"{cap / limit:.2f}{suffix} {currency}"
-    return f"{cap:,.0f} {currency}"
+def _fetch_yahoo_meta(symbol: str) -> Optional[dict]:
+    """Fetch quote metadata from Yahoo Finance v8 chart API without yfinance/pandas."""
+    for template in _YAHOO_URLS:
+        try:
+            resp = requests.get(
+                template.format(symbol=symbol),
+                headers=_HEADERS,
+                timeout=10,
+            )
+            if resp.status_code != 200:
+                continue
+            payload = resp.json()
+            results = (payload.get("chart") or {}).get("result") or []
+            if results and isinstance(results[0], dict):
+                meta = results[0].get("meta") or {}
+                if meta.get("regularMarketPrice") is not None:
+                    return meta
+        except Exception:
+            continue
+    return None
 
 
 def create_finance_tool() -> Tool:
@@ -53,31 +66,29 @@ def create_finance_tool() -> Tool:
             return "ERROR: no ticker or company name provided."
 
         try:
-            ticker = yf.Ticker(symbol)
-            fast = ticker.fast_info
-            price = _safe_attr(fast, "last_price")
-            if price is None:
+            meta = _fetch_yahoo_meta(symbol)
+            if not meta:
                 return (
                     f"ERROR: no market data found for '{text}' (tried '{symbol}'). "
                     "Check the ticker symbol."
                 )
-            currency = _safe_attr(fast, "currency") or "USD"
-            high = _safe_attr(fast, "year_high")
-            low = _safe_attr(fast, "year_low")
-            cap = _safe_attr(fast, "market_cap")
 
-            # .info is slow and flaky; if it fails we still return the price.
-            pe = None
-            try:
-                pe = ticker.info.get("trailingPE")
-            except Exception:
-                logger.info("P/E unavailable for %s", symbol)
+            price = meta.get("regularMarketPrice")
+            currency = meta.get("currency") or "USD"
+            high = meta.get("fiftyTwoWeekHigh")
+            low = meta.get("fiftyTwoWeekLow")
+            prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+            change_pct = meta.get("regularMarketChangePercent")
+            if change_pct is None and price is not None and prev_close:
+                change_pct = ((price - prev_close) / prev_close) * 100.0
 
+            change_str = f"{change_pct:+.2f}%" if change_pct is not None else "N/A"
+            name = meta.get("shortName") or meta.get("longName") or symbol
             as_of = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
             return (
-                f"Stock: {symbol} | Price: {_fmt_money(price, currency)} | "
-                f"52W High: {_fmt_money(high, currency)} | 52W Low: {_fmt_money(low, currency)} | "
-                f"P/E: {f'{pe:.1f}' if pe else 'N/A'} | Market cap: {_fmt_cap(cap, currency)} | "
+                f"Stock: {name} ({symbol}) | Price: {_fmt_money(price, currency)} | "
+                f"Change: {change_str} | 52W High: {_fmt_money(high, currency)} | "
+                f"52W Low: {_fmt_money(low, currency)} | "
                 f"Retrieved {as_of} (Yahoo Finance; may be delayed ~15 min)"
             )
         except Exception:
@@ -91,7 +102,7 @@ def create_finance_tool() -> Tool:
         name="get_stock_data",
         func=get_stock_data,
         description=(
-            "Get live market data (price, 52-week range, P/E, market cap) for ONE publicly "
+            "Get live market data (price, daily change, 52-week range) for ONE publicly "
             "traded company. Do not use for company news or strategy; use web_search or "
             "search_knowledge_base for those. "
             "Input: a ticker symbol (AAPL) or a well-known company name (Apple)."

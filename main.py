@@ -11,9 +11,12 @@ import argparse
 import logging
 import sys
 import uuid
+from typing import Any
+
+from langchain_core.messages import HumanMessage, AIMessage
 
 from src.pipeline import build_agent, load_settings
-from src.response_formatter import format_response
+from src.response_formatter import format_response, extract_current_turn_messages
 from src.tool_registry import get_tool_descriptions
 
 logger = logging.getLogger("main")
@@ -32,7 +35,7 @@ def _parse_args() -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Agentic RAG with real-time tools.")
     p.add_argument("--kb-dir", default=None, help="Knowledge base folder (default: $KNOWLEDGE_BASE_DIR or data/knowledge_base)")
     p.add_argument("--model", default=None, help="Model name (overrides $GROQ_MODEL or $OPENAI_MODEL)")
-    p.add_argument("--provider", default=None, choices=["groq", "openai", "together", "ollama"], help="LLM provider (overrides $LLM_PROVIDER)")
+    p.add_argument("--provider", default=None, choices=["groq", "openai", "together", "ollama", "gemini"], help="LLM provider (overrides $LLM_PROVIDER)")
     p.add_argument("--query", default=None, help="Run a single query and exit.")
     p.add_argument("--interactive", action="store_true", help="Start an interactive session.")
     p.add_argument("--no-memory", action="store_true", help="Disable conversation memory.")
@@ -56,20 +59,29 @@ def run_query(agent, query: str, thread_id: str = None) -> bool:
         print("\n[Error] The agent failed; see the log above.")
         return False
 
-    # Extract output from langgraph agent result
+    # Extract output from LangGraph result: last AIMessage content
     output = ""
-    intermediate_steps = []
-
+    current_turn = []
     if isinstance(result, dict):
         messages = result.get("messages", [])
-        if messages:
-            last_msg = messages[-1]
-            if hasattr(last_msg, 'content'):
-                output = last_msg.content
-            elif isinstance(last_msg, dict):
-                output = last_msg.get("content", "")
+        current_turn = extract_current_turn_messages(messages)
+        for msg in reversed(current_turn):
+            if isinstance(msg, AIMessage) and msg.content:
+                if isinstance(msg.content, str):
+                    output = msg.content
+                elif isinstance(msg.content, list):
+                    text_parts = []
+                    for part in msg.content:
+                        if isinstance(part, str):
+                            text_parts.append(part)
+                        elif isinstance(part, dict) and "text" in part:
+                            text_parts.append(part["text"])
+                        elif hasattr(part, "text"):
+                            text_parts.append(part.text)
+                    output = "".join(text_parts)
+                break
 
-    print("\n" + format_response(output, intermediate_steps))
+    print("\n" + format_response(output, current_turn))
     return True
 
 

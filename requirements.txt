@@ -1,36 +1,19 @@
-# Core - compatible versions for Python 3.12 + langchain 1.x
-langchain==1.5.2
-langchain-core==0.3.26
-langchain-community==0.3.12
-langchain-openai==0.1.6
+# Core agent & LLM providers (Vercel-lean: no torch/pandas/faiss)
+langchain-core>=0.3.75,<0.4
+langchain-text-splitters>=0.3.7,<0.4
+langgraph>=0.6.0,<0.7
+langchain-openai==0.3.10
 langchain-groq==0.2.2
-langgraph==0.2.50
+langchain-google-genai>=2.0,<3.0
 
-# Vector store & embeddings
-faiss-cpu==1.8.0
-sentence-transformers==3.3.1
-torch==2.5.1 --index-url https://download.pytorch.org/whl/cpu
-
-# Tools
-yfinance==0.2.51
+# Knowledge base & tools
+pypdf>=5.0.0
 tavily-python==0.7.7
-requests==2.32.3
+wikipedia==1.4.0
+requests>=2.32.3
 
-# Config
+# Config & Web API (Vercel)
 python-dotenv==1.0.1
-
-# CLI
-rich==13.9.4
-
-# Web API (Vercel)
 fastapi==0.115.0
 mangum==0.17.0
 pydantic==2.9.2
-uvicorn==0.32.0
-
-# Testing
-pytest==8.3.4
-pytest-mock==3.14.0
-
-# Local LLM (Ollama)
-langchain-ollama==0.3.1

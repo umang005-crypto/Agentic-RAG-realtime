@@ -37,7 +37,7 @@
             font-size: 0.95rem;
         }
         .input-group input[type="text"] { flex: 1; }
-        .input-group select { width: 180px; }
+        .input-group select { width: 220px; }
         button {
             background: #1a1a2e;
             color: white;
@@ -51,13 +51,15 @@
         }
         button:hover { background: #2d2d4a; }
         button:disabled { background: #999; cursor: not-allowed; }
+        button.secondary {
+            background: #eef0f4;
+            color: #1a1a2e;
+            padding: 0.75rem 1rem;
+        }
+        button.secondary:hover { background: #dfe3eb; }
         .response { white-space: pre-wrap; font-family: 'Monaco', 'Menlo', monospace; font-size: 0.9rem; line-height: 1.6; }
-        .response .box { background: #f8f9fa; border: 1px solid #e0e0e0; border-radius: 8px; padding: 1rem; margin: 0.5rem 0; }
-        .sources { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e0e0e0; font-size: 0.85rem; color: #666; }
+        .sources { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e0e0e0; font-size: 0.85rem; color: #666; line-height: 1.7; }
         .sources strong { color: #333; }
-        .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.5rem 0; }
-        .tool { background: #e8f0fe; color: #1a73e8; padding: 0.25rem 0.75rem; border-radius: 20px; font-size: 0.8rem; }
-        .tool.failed { background: #fce8e6; color: #d93025; }
         .examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
         .example { background: #f0f0f0; padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.85rem; cursor: pointer; transition: background 0.2s; }
         .example:hover { background: #e0e0e0; }
@@ -78,10 +80,14 @@
         <div class="card">
             <div class="input-group">
                 <select id="provider">
-                    <option value="groq">Groq (Free) - llama-3.3-70b-versatile</option>
-                    <option value="openai">OpenAI - gpt-4o-mini</option>
+                    <option value="groq">Groq (Free tier)</option>
+                    <option value="together">Together AI</option>
+                    <option value="openai">OpenAI (gpt-4o-mini)</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="ollama">Ollama (Local only)</option>
                 </select>
                 <input type="text" id="model" placeholder="Model (optional, overrides default)">
+                <button type="button" id="new-chat" class="secondary">New Chat</button>
             </div>
             <div class="input-group">
                 <input type="text" id="query" placeholder="Ask a question... (e.g., 'What is AAPL stock price?' or 'What does our AI strategy say about GPU budget?')">
@@ -89,7 +95,7 @@
             </div>
             <div class="examples">
                 <span class="example" data-q="What is the current price of AAPL?">AAPL stock price</span>
-                <span class="example" data-q="What does our AI strategy document say about adoption phases?">AI strategy GPU budget</span>
+                <span class="example" data-q="What does our AI strategy document say about adoption phases?">AI strategy adoption</span>
                 <span class="example" data-q="What is NVDA's price and what does our strategy say about GPU spending?">NVDA + strategy</span>
                 <span class="example" data-q="Give me background on transformer neural networks">Transformers (Wikipedia)</span>
             </div>
@@ -110,8 +116,15 @@
 
     <script>
         const API_BASE = '';
+        let threadId = crypto.randomUUID();
 
         document.getElementById('submit').addEventListener('click', ask);
+        document.getElementById('new-chat').addEventListener('click', () => {
+            threadId = crypto.randomUUID();
+            document.getElementById('query').value = '';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('result').style.display = 'none';
+        });
         document.getElementById('query').addEventListener('keypress', (e) => {
             if (e.key === 'Enter') ask();
         });
@@ -121,6 +134,15 @@
                 ask();
             });
         });
+
+        function addMetaLine(container, label, value, color) {
+            const strong = document.createElement('strong');
+            strong.textContent = label + ' ';
+            if (color) strong.style.color = color;
+            container.appendChild(strong);
+            container.appendChild(document.createTextNode(value));
+            container.appendChild(document.createElement('br'));
+        }
 
         async function ask() {
             const query = document.getElementById('query').value.trim();
@@ -138,7 +160,14 @@
                 const res = await fetch(`${API_BASE}/query`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ query, provider, model, reindex: false, memory: true })
+                    body: JSON.stringify({
+                        query,
+                        provider,
+                        model,
+                        reindex: false,
+                        memory: true,
+                        thread_id: threadId
+                    })
                 });
 
                 const data = await res.json();
@@ -147,15 +176,24 @@
                     throw new Error(data.detail || 'Request failed');
                 }
 
-                document.getElementById('response').textContent = data.formatted;
-                document.getElementById('sources').innerHTML = `
-                    <strong>Provider:</strong> ${data.provider} (${data.model})<br>
-                    <strong>Tools used:</strong> ${data.tools_used.join(', ') || 'none'}<br>
-                    ${data.tools_failed.length ? `<strong style="color:#d93025">Tools failed:</strong> ${data.tools_failed.join(', ')}<br>` : ''}
-                    ${data.sources.length ? `<strong>Sources:</strong> ${data.sources.join(', ')}` : ''}
-                `;
-                document.getElementById('result').style.display = 'block';
+                if (data.thread_id) {
+                    threadId = data.thread_id;
+                }
 
+                document.getElementById('response').textContent = data.formatted;
+
+                const sourcesEl = document.getElementById('sources');
+                sourcesEl.innerHTML = '';
+                addMetaLine(sourcesEl, 'Provider:', `${data.provider} (${data.model})`);
+                addMetaLine(sourcesEl, 'Tools used:', (data.tools_used || []).join(', ') || 'none');
+                if (data.tools_failed && data.tools_failed.length) {
+                    addMetaLine(sourcesEl, 'Tools failed:', data.tools_failed.join(', '), '#d93025');
+                }
+                if (data.sources && data.sources.length) {
+                    addMetaLine(sourcesEl, 'Sources:', data.sources.join(', '));
+                }
+
+                document.getElementById('result').style.display = 'block';
             } catch (err) {
                 document.getElementById('error').textContent = err.message;
                 document.getElementById('error').style.display = 'block';

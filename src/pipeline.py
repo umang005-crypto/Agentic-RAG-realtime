@@ -1,7 +1,7 @@
 """src/pipeline.py — builds the whole agent from settings (used by main.py and evals)."""
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
 from dotenv import load_dotenv
@@ -14,17 +14,15 @@ from src.tool_registry import ToolConfig, build_tool_registry
 
 @dataclass
 class Settings:
-    # Knowledge base
-    kb_dir: str
-
-    # LLM settings
-    llm_provider: str  # "groq", "openai", "together", or "ollama"
+    # LLM settings (without defaults first)
+    llm_provider: str  # "groq", "openai", "together", "ollama", or "gemini"
     llm_model: str
-    llm_api_key: str
-    llm_base_url: Optional[str] = None  # for Ollama
+    kb_dir: str
+    tool_config: ToolConfig
 
-    # Tools
-    tool_config: ToolConfig = field(default_factory=ToolConfig)
+    # LLM API settings (with defaults second)
+    llm_api_key: Optional[str] = None
+    llm_base_url: Optional[str] = None
 
 
 def _env(name: str) -> Optional[str]:
@@ -38,21 +36,17 @@ def _env(name: str) -> Optional[str]:
 def load_settings(kb_dir: Optional[str] = None, model: Optional[str] = None, provider: Optional[str] = None) -> Settings:
     load_dotenv()
 
-    # Determine provider: explicit arg > env > default (ollama for completely free local)
+    # Determine provider: explicit arg > env > default (ollama for free local)
     llm_provider = (provider or os.getenv("LLM_PROVIDER") or "ollama").lower()
-    if llm_provider not in ("groq", "openai", "together", "ollama"):
-        raise SystemExit(f"[ERROR] Unknown LLM_PROVIDER: {llm_provider}. Use 'groq', 'openai', 'together', or 'ollama'.")
+    if llm_provider not in ("groq", "openai", "together", "ollama", "gemini"):
+        raise SystemExit(f"[ERROR] Unknown LLM_PROVIDER: {llm_provider}. Use 'groq', 'openai', 'together', 'ollama', or 'gemini'.")
 
-    # Get API key for selected provider
-    if llm_provider == "ollama":
-        llm_api_key = "ollama"  # dummy, not used
-        default_model = "llama3.1"
-        llm_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
-    elif llm_provider == "together":
-        llm_api_key = _env("TOGETHER_API_KEY")
+    # Get API key and base URL for selected provider
+    if llm_provider == "gemini":
+        llm_api_key = _env("GEMINI_API_KEY")
         if not llm_api_key:
-            raise SystemExit("[ERROR] TOGETHER_API_KEY is required. Add it to your .env file (free $5 at api.together.xyz).")
-        default_model = "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo"
+            raise SystemExit("[ERROR] GEMINI_API_KEY is required. Add it to your .env file.")
+        default_model = "gemini-1.5-flash"
         llm_base_url = None
     elif llm_provider == "groq":
         llm_api_key = _env("GROQ_API_KEY")
@@ -60,14 +54,24 @@ def load_settings(kb_dir: Optional[str] = None, model: Optional[str] = None, pro
             raise SystemExit("[ERROR] GROQ_API_KEY is required. Add it to your .env file (free at console.groq.com).")
         default_model = "llama-3.1-8b-instant"
         llm_base_url = None
-    else:
+    elif llm_provider == "together":
+        llm_api_key = _env("TOGETHER_API_KEY")
+        if not llm_api_key:
+            raise SystemExit("[ERROR] TOGETHER_API_KEY is required. Add it to your .env file (free $5 at api.together.xyz).")
+        default_model = "meta-llama/Meta-Llama-3.1-70B-Instruct-Turbo"
+        llm_base_url = "https://api.together.xyz/v1"
+    elif llm_provider == "openai":
         llm_api_key = _env("OPENAI_API_KEY")
         if not llm_api_key:
             raise SystemExit("[ERROR] OPENAI_API_KEY is required. Add it to your .env file.")
         default_model = "gpt-4o-mini"
         llm_base_url = None
+    else:  # ollama (default)
+        llm_api_key = None
+        llm_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        default_model = "llama3.1"
 
-    llm_model = model or os.getenv(f"{llm_provider.upper()}_MODEL") or default_model
+    llm_model = model or os.getenv(f"{llm_provider.upper()}_MODEL", default_model)
 
     return Settings(
         llm_provider=llm_provider,
@@ -83,43 +87,64 @@ def load_settings(kb_dir: Optional[str] = None, model: Optional[str] = None, pro
     )
 
 
+def _create_llm(settings: Settings):
+    """Create a LangChain chat model instance from a Settings dataclass."""
+    if settings.llm_provider == "ollama":
+        from langchain_ollama import ChatOllama
+        return ChatOllama(
+            model=settings.llm_model,
+            base_url=settings.llm_base_url,
+            temperature=0,
+        )
+    elif settings.llm_provider == "groq":
+        from langchain_groq import ChatGroq
+        return ChatGroq(
+            model=settings.llm_model,
+            temperature=0,
+            api_key=settings.llm_api_key,
+        )
+    elif settings.llm_provider == "openai":
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(
+            model=settings.llm_model,
+            temperature=0,
+            api_key=settings.llm_api_key,
+        )
+    elif settings.llm_provider == "together":
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(
+            model=settings.llm_model,
+            temperature=0,
+            api_key=settings.llm_api_key,
+            base_url=settings.llm_base_url,
+        )
+    elif settings.llm_provider == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        return ChatGoogleGenerativeAI(
+            model=settings.llm_model,
+            temperature=0,
+            google_api_key=settings.llm_api_key,
+        )
+    raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")
+
+
 def build_agent(
     settings: Settings,
     memory: bool = True,
     verbose: bool = True,
     reindex: bool = False,
 ) -> Tuple[object, List[BaseTool]]:
+    """Build the agent from settings."""
+    # 1) Index knowledge base
     vector_store = index_knowledge_base(settings.kb_dir, force=reindex)
+
+    # 2) Build tool registry
     tools = build_tool_registry(vector_store, settings.tool_config)
 
-    # Create LLM based on provider
-    if settings.llm_provider == "ollama":
-        from langchain_ollama import ChatOllama
-        llm = ChatOllama(
-            model=settings.llm_model,
-            base_url=settings.llm_base_url,
-            temperature=0,
-        )
-    elif settings.llm_provider == "together":
-        from langchain_together import ChatTogether
-        llm = ChatTogether(
-            model=settings.llm_model,
-            together_api_key=settings.llm_api_key,
-            temperature=0,
-        )
-    elif settings.llm_provider == "groq":
-        from langchain_groq import ChatGroq
-        llm = ChatGroq(
-            model=settings.llm_model,
-            groq_api_key=settings.llm_api_key,
-            temperature=0,
-        )
-    else:
-        from langchain_openai import ChatOpenAI
-        llm = ChatOpenAI(
-            model=settings.llm_model,
-            openai_api_key=settings.llm_api_key,
-            temperature=0,
-        )
+    # 3) Create LLM
+    llm = _create_llm(settings)
 
-    return create_agent(tools, llm, memory=memory, verbose=verbose), tools
+    # 4) Create agent
+    agent = create_agent(tools=tools, llm=llm, memory=memory, verbose=verbose)
+
+    return agent, tools

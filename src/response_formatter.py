@@ -2,28 +2,69 @@
 
 import re
 import textwrap
-from typing import List, Optional, Tuple
+from typing import List, Optional, Tuple, Any
+from langchain_core.messages import HumanMessage, AIMessage, ToolMessage
 
 _BOX_WIDTH = 56
 _URL = re.compile(r"https?://[^\s)>\]]+")
 _KB_LABEL = re.compile(r"^\[\d+\] \(([^)]+)\)", re.MULTILINE)
-_FIXED_SOURCES = {"get_stock_data": "Yahoo Finance (yfinance)", "get_weather": "OpenWeatherMap"}
+_FIXED_SOURCES = {"get_stock_data": "Yahoo Finance", "get_weather": "OpenWeatherMap"}
 
 
 def _is_error(observation) -> bool:
     return str(observation).lstrip().startswith("ERROR")
 
 
+def _extract_tool_name(msg: Any) -> Optional[str]:
+    """Extract tool name from a LangGraph ToolMessage or AgentAction."""
+    if hasattr(msg, "name"):
+        return msg.name
+    # Legacy AgentAction fallback
+    return getattr(msg, "tool", None)
+
+
+def extract_current_turn_messages(messages: list) -> list:
+    """Slice messages after the last HumanMessage so multi-turn memory does not
+    leak sources/tools from previous turns into the current answer."""
+    # Find the last HumanMessage index
+    last_human_idx = -1
+    for i, m in enumerate(messages):
+        if isinstance(m, HumanMessage):
+            last_human_idx = i
+    # Return messages after the last HumanMessage
+    if last_human_idx >= 0:
+        return messages[last_human_idx + 1:]
+    # If no HumanMessage, return all messages (should not normally happen)
+    return messages
+
+
+def _extract_tool_calls_from_tool_message(msg: ToolMessage) -> Optional[str]:
+    """Extract tool name from a LangGraph ToolMessage."""
+    return getattr(msg, "name", None)
+
+
 def extract_tool_calls(steps: Optional[list]) -> Tuple[List[str], List[str]]:
-    """Return (tools that worked, tools that failed), de-duplicated, in call order."""
+    """Return (tools that worked, tools that failed), de-duplicated, in call order.
+
+    Handles both legacy (AgentAction, observation) tuples AND LangGraph
+    message lists containing ToolMessage objects.
+    """
     used: List[str] = []
     failed: List[str] = []
+
     for step in steps or []:
-        try:
-            action, observation = step[0], step[1]
-        except (IndexError, TypeError):
+        if isinstance(step, ToolMessage):
+            name = _extract_tool_name(step)
+            observation = step.content if step.content else ""
+        elif isinstance(step, (HumanMessage, AIMessage)):
             continue
-        name = getattr(action, "tool", None)
+        else:
+            try:
+                action, observation = step[0], step[1]
+            except (IndexError, TypeError):
+                continue
+            name = getattr(action, "tool", None)
+
         if not name:
             continue
         bucket = failed if _is_error(observation) else used
@@ -33,16 +74,29 @@ def extract_tool_calls(steps: Optional[list]) -> Tuple[List[str], List[str]]:
 
 
 def extract_sources(steps: Optional[list]) -> List[str]:
-    """Collect citations from successful tool outputs."""
+    """Collect citations from successful tool outputs.
+
+    Handles both legacy (AgentAction, observation) tuples AND LangGraph
+    ToolMessage objects (msg.name and msg.content).
+    """
     sources: List[str] = []
     for step in steps or []:
-        try:
-            action, observation = step[0], str(step[1])
-        except (IndexError, TypeError):
+        # Handle LangGraph ToolMessage objects
+        if isinstance(step, ToolMessage):
+            tool = _extract_tool_name(step)
+            observation = str(step.content) if step.content else ""
+        elif isinstance(step, (HumanMessage, AIMessage)):
             continue
+        else:
+            # Legacy: (AgentAction, observation) tuple
+            try:
+                action, observation = step[0], str(step[1])
+            except (IndexError, TypeError):
+                continue
+            tool = getattr(action, "tool", "")
+
         if _is_error(observation):
             continue
-        tool = getattr(action, "tool", "")
         if tool == "search_knowledge_base":
             found = _KB_LABEL.findall(observation)
         elif tool in {"web_search", "search_wikipedia"}:

@@ -1,8 +1,8 @@
 """src/tools/rag_tool.py — wraps the FAISS knowledge base as an agent tool."""
 
 import logging
+from typing import Any
 
-from langchain_community.vectorstores import FAISS
 from langchain_core.tools import Tool
 
 from src.knowledge_indexer import search_knowledge_base
@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 
 def create_rag_tool(
-    vector_store: FAISS,
+    vector_store: Any,
     domain_description: str = "the user's uploaded documents",
     k: int = 4,
     max_distance: float = 1.6,   # tuned on a tiny sample; re-check with real documents

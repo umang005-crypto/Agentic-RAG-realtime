@@ -1,25 +1,31 @@
 """Vercel serverless function - REST API for the agentic RAG system."""
 
-import os
 import logging
+import uuid
 from typing import Optional
 
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
 # Ensure env vars are loaded before importing pipeline
-from dotenv import load_dotenv
 load_dotenv()
 
 from src.pipeline import build_agent, load_settings
-from src.response_formatter import format_response
+from src.response_formatter import (
+    extract_current_turn_messages,
+    extract_sources,
+    extract_tool_calls,
+    format_response,
+)
 
 logging.basicConfig(level=logging.WARNING)
 logger = logging.getLogger("api")
 
 app = FastAPI(title="Agentic RAG API", version="0.1.0")
 
-# Global agent instance (reused across requests in same container)
+# Global agent instance (reused across requests in same warm container)
 _agent = None
 _agent_tools = None
 _agent_settings = None
@@ -31,6 +37,7 @@ class QueryRequest(BaseModel):
     model: Optional[str] = None
     reindex: bool = False
     memory: bool = True
+    thread_id: Optional[str] = None
 
 
 class QueryResponse(BaseModel):
@@ -41,19 +48,45 @@ class QueryResponse(BaseModel):
     sources: list[str]
     provider: str
     model: str
+    thread_id: str
 
 
-def get_agent(provider: Optional[str] = None, model: Optional[str] = None, reindex: bool = False):
+def _extract_answer(messages: list) -> str:
+    """Extract the final assistant text from current-turn LangGraph messages."""
+    for msg in reversed(messages):
+        if isinstance(msg, AIMessage) and msg.content:
+            if isinstance(msg.content, str):
+                return msg.content
+            if isinstance(msg.content, list):
+                parts = []
+                for part in msg.content:
+                    if isinstance(part, str):
+                        parts.append(part)
+                    elif isinstance(part, dict) and "text" in part:
+                        parts.append(part["text"])
+                    elif hasattr(part, "text"):
+                        parts.append(part.text)
+                return "".join(parts)
+    return ""
+
+
+def get_agent(
+    provider: Optional[str] = None,
+    model: Optional[str] = None,
+    reindex: bool = False,
+    memory: bool = True,
+):
     """Get or create the agent with specified settings."""
     global _agent, _agent_tools, _agent_settings
 
     settings = load_settings(model=model, provider=provider)
+    cache_key = (settings.llm_provider, settings.llm_model, settings.kb_dir, memory)
 
-    # Rebuild if settings changed or reindex requested
-    if (_agent is None or _agent_settings != (settings.llm_provider, settings.llm_model, settings.kb_dir)
-            or reindex):
-        _agent, _agent_tools = build_agent(settings, memory=True, verbose=False, reindex=reindex)
-        _agent_settings = (settings.llm_provider, settings.llm_model, settings.kb_dir)
+    if _agent is None or _agent_settings != cache_key or reindex:
+        _agent, _agent_tools = build_agent(
+            settings, memory=memory, verbose=False, reindex=reindex
+        )
+        _agent_settings = cache_key
 
     return _agent, _agent_tools, settings
 
@@ -80,12 +113,13 @@ async def health():
 async def list_tools(provider: Optional[str] = None, model: Optional[str] = None):
     try:
         _, tools, settings = get_agent(provider=provider, model=model)
-        from src.tool_registry import get_tool_descriptions
         return {
             "provider": settings.llm_provider,
             "model": settings.llm_model,
             "tools": [{"name": t.name, "description": t.description} for t in tools],
         }
+    except SystemExit as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.exception("Failed to list tools")
         raise HTTPException(status_code=500, detail=str(e))
@@ -94,21 +128,26 @@ async def list_tools(provider: Optional[str] = None, model: Optional[str] = None
 @app.post("/query", response_model=QueryResponse)
 async def run_query(req: QueryRequest):
     try:
-        agent, tools, settings = get_agent(
+        agent, _, settings = get_agent(
             provider=req.provider,
             model=req.model,
             reindex=req.reindex,
+            memory=req.memory,
         )
 
-        result = agent.invoke({"input": req.query})
-        answer = result.get("output", "")
-        steps = result.get("intermediate_steps", [])
+        effective_thread_id = (
+            req.thread_id if (req.memory and req.thread_id) else str(uuid.uuid4())
+        )
+        config = {"configurable": {"thread_id": effective_thread_id}}
+        result = agent.invoke({"messages": [("human", req.query)]}, config=config)
 
-        # Extract structured info
-        from src.response_formatter import extract_tool_calls, extract_sources
-        used, failed = extract_tool_calls(steps)
-        sources = extract_sources(steps)
-        formatted = format_response(answer, steps)
+        messages = result.get("messages", []) if isinstance(result, dict) else []
+        current_turn = extract_current_turn_messages(messages)
+        answer = _extract_answer(current_turn)
+
+        used, failed = extract_tool_calls(current_turn)
+        sources = extract_sources(current_turn)
+        formatted = format_response(answer, current_turn)
 
         return QueryResponse(
             answer=answer,
@@ -118,6 +157,7 @@ async def run_query(req: QueryRequest):
             sources=sources,
             provider=settings.llm_provider,
             model=settings.llm_model,
+            thread_id=effective_thread_id,
         )
 
     except SystemExit as e:
@@ -127,6 +167,6 @@ async def run_query(req: QueryRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-# Vercel handler
+# Vercel ASGI / Mangum compatibility
 from mangum import Mangum
 handler = Mangum(app)

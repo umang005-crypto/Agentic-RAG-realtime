@@ -25,7 +25,6 @@ data/knowledge_base/index/
 
 # Vercel
 .vercel
-vercel.json
 
 # IDE
 .vscode/
