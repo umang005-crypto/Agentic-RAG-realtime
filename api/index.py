@@ -179,6 +179,34 @@ async def run_query(req: QueryRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.get("/debug/llm")
+def debug_llm(provider: Optional[str] = None):
+    """TEMPORARY: times a bare LLM call. Delete after debugging."""
+    import time
+    from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
+    from src.pipeline import _create_llm
+
+    t0 = time.time()
+    try:
+        settings = load_settings(provider=provider)
+        llm = _create_llm(settings)
+    except Exception as e:
+        return {"ok": False, "stage": "build", "error": type(e).__name__, "detail": str(e)[:200]}
+    built = round(time.time() - t0, 2)
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    future = pool.submit(llm.invoke, "Say hi in three words.")
+    try:
+        out = future.result(timeout=25)
+        return {"ok": True, "model": settings.llm_model, "build_s": built,
+                "call_s": round(time.time() - t0 - built, 2), "text": str(out.content)[:100]}
+    except FutureTimeout:
+        return {"ok": False, "stage": "call", "error": "LLM call exceeded 25 s", "build_s": built}
+    except Exception as e:
+        return {"ok": False, "stage": "call", "error": type(e).__name__, "detail": str(e)[:200], "build_s": built}
+    finally:
+        pool.shutdown(wait=False)
+
 # Vercel ASGI / Mangum compatibility
 from mangum import Mangum
 handler = Mangum(app)
