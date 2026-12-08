@@ -6,11 +6,5 @@
       "includeFiles": "data/knowledge_base/**",
       "excludeFiles": "tests/**"
     }
-  },
-  "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/api/index"
-    }
-  ]
+  }
 }
