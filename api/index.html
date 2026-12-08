@@ -1,443 +1,207 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Agentic RAG Search</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #ffffff;
-      color: #1a1a1a;
-      min-height: 100vh;
-      line-height: 1.6;
-    }
-
-    /* Page container - asymmetric layout */
-    .page-container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 2rem;
-    }
-
-    /* Header - minimal, text-focused */
-    header {
-      margin-bottom: 3rem;
-    }
-
-    header h1 {
-      font-size: 2rem;
-      font-weight: 600;
-      margin-bottom: 0.5rem;
-      display: inline-block;
-    }
-
-    header p {
-      color: #666;
-      font-size: 0.95rem;
-    }
-
-    /* Search form - prominent but unsubtle */
-    .search-form {
-      background: #f8f8f8;
-      border: 1px solid #ddd;
-      border-radius: 0;
-      padding: 1.5rem;
-      margin-bottom: 2.5rem;
-    }
-
-    .search-form h2 {
-      font-size: 1.25rem;
-      font-weight: 600;
-      margin-bottom: 1rem;
-      display: flex;
-      align-items: baseline;
-      gap: 0.5rem;
-    }
-
-    .search-form h2::before {
-      content: '';
-      width: 8px;
-      height: 8px;
-      background: #1a1a1a;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-
-    .form-group {
-      margin-bottom: 1rem;
-    }
-
-    .form-group label {
-      display: block;
-      font-size: 0.85rem;
-      font-weight: 500;
-      margin-bottom: 0.5rem;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      color: #666;
-    }
-
-    .form-group.input {
-      display: flex;
-      gap: 1rem;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-
-    .form-group.input input {
-      flex: 1;
-      padding: 0.85rem 1rem;
-      border: 1px solid #ccc;
-      border-radius: 0;
-      font-size: 1rem;
-      font-family: inherit;
-      transition: border-color 0.2s;
-    }
-
-    .form-group.input input:focus {
-      outline: none;
-      border-color: #1a1a1a;
-    }
-
-    .form-group.input select {
-      padding: 0.85rem 1rem;
-      border: 1px solid #ccc;
-      border-radius: 0;
-      background: #fff;
-      font-size: 1rem;
-      font-family: inherit;
-      cursor: pointer;
-    }
-
-    .form-group.buttons {
-      display: flex;
-      gap: 0.75rem;
-      align-items: center;
-      flex-wrap: wrap;
-    }
-
-    .btn {
-      padding: 0.85rem 1.5rem;
-      border: 1px solid #1a1a1a;
-      background: transparent;
-      color: #1a1a1a;
-      font-size: 0.95rem;
-      font-family: inherit;
-      font-weight: 500;
-      cursor: pointer;
-      transition: all 0.2s;
-    }
-
-    .btn:hover {
-      background: #1a1a1a;
-      color: #fff;
-    }
-
-    .btn:focus-visible {
-      outline: 2px solid #1a1a1a;
-      outline-offset: 2px;
-    }
-
-    .btn:disabled {
-      opacity: 0.5;
-      cursor: not-allowed;
-    }
-
-    /* Results area - editorial grid */
-    .results {
-      display: grid;
-      gap: 2rem;
-    }
-
-    /* Asymmetric grid items */
-    .result-card {
-      background: #fff;
-      border: 1px solid #eee;
-      transition: border-color 0.2s;
-    }
-
-    .result-card:hover {
-      border-color: #1a1a1a;
-    }
-
-    .result-header {
-      padding: 1rem 1.25rem;
-      border-bottom: 1px solid #eee;
-    }
-
-    .result-header h3 {
-      font-size: 1.1rem;
-      font-weight: 600;
-      margin-bottom: 0.25rem;
-    }
-
-    .result-header span {
-      font-size: 0.8rem;
-      color: #666;
-    }
-
-    .result-content {
-      padding: 1rem 1.25rem;
-    }
-
-    .result-content p {
-      font-size: 0.9rem;
-      color: #333;
-      margin-bottom: 1rem;
-    }
-
-    .result-meta {
-      font-size: 0.75rem;
-      color: #888;
-      border-top: 1px solid #eee;
-      padding-top: 0.75rem;
-    }
-
-    /* Bento-style layout for API info */
-    .api-info {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-      gap: 1.5rem;
-      margin-top: 2rem;
-    }
-
-    .api-block {
-      background: #f8f8f8;
-      padding: 1.25rem;
-      border: 1px solid #eee;
-    }
-
-    .api-block h3 {
-      font-size: 0.85rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 0.75rem;
-      color: #666;
-    }
-
-    .api-block p {
-      font-size: 0.9rem;
-      color: #333;
-      margin: 0.25rem 0;
-    }
-
-    /* Tags/categories */
-    .tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.5rem;
-      margin-top: 1rem;
-    }
-
-    .tag {
-      font-size: 0.75rem;
-      padding: 0.25rem 0.5rem;
-      background: #e8e8e8;
-      border-radius: 3px;
-      font-family: inherit;
-    }
-
-    /* Loading & error states */
-    .loading {
-      padding: 3rem;
-      text-align: center;
-      color: #666;
-    }
-
-    .error {
-      background: #fff;
-      border: 1px solid #e8e8e8;
-      padding: 1.5rem;
-      margin: 2rem 0;
-    }
-
-    .error p {
-      color: #d13438;
-      margin: 0;
-    }
-
-    /* Source attribution */
-    .source-attribution {
-      font-size: 0.75rem;
-      color: #666;
-      margin-top: 1rem;
-      padding-top: 1rem;
-      border-top: 1px solid #eee;
-    }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Agentic RAG - AI Research Assistant</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: #f8f9fa;
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            background: #1a1a2e;
+            color: white;
+            padding: 1.5rem 2rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+        }
+        header h1 { font-size: 1.5rem; font-weight: 600; }
+        header p { opacity: 0.8; margin-top: 0.25rem; font-size: 0.9rem; }
+        main { flex: 1; padding: 2rem; max-width: 800px; width: 100%; margin: 0 auto; }
+        .card {
+            background: white;
+            border-radius: 12px;
+            padding: 1.5rem;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+            margin-bottom: 1.5rem;
+        }
+        .input-group { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
+        .input-group select, .input-group input {
+            padding: 0.75rem 1rem;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            font-size: 0.95rem;
+        }
+        .input-group input[type="text"] { flex: 1; }
+        .input-group select { width: 220px; }
+        button {
+            background: #1a1a2e;
+            color: white;
+            border: none;
+            padding: 0.75rem 1.5rem;
+            border-radius: 8px;
+            font-size: 0.95rem;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover { background: #2d2d4a; }
+        button:disabled { background: #999; cursor: not-allowed; }
+        button.secondary {
+            background: #eef0f4;
+            color: #1a1a2e;
+            padding: 0.75rem 1rem;
+        }
+        button.secondary:hover { background: #dfe3eb; }
+        .response { white-space: pre-wrap; font-family: 'Monaco', 'Menlo', monospace; font-size: 0.9rem; line-height: 1.6; }
+        .sources { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #e0e0e0; font-size: 0.85rem; color: #666; line-height: 1.7; }
+        .sources strong { color: #333; }
+        .examples { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+        .example { background: #f0f0f0; padding: 0.5rem 1rem; border-radius: 8px; font-size: 0.85rem; cursor: pointer; transition: background 0.2s; }
+        .example:hover { background: #e0e0e0; }
+        .loading { display: none; text-align: center; padding: 2rem; color: #666; }
+        .loading.show { display: block; }
+        .spinner { border: 3px solid #e0e0e0; border-top: 3px solid #1a1a2e; border-radius: 50%; width: 30px; height: 30px; animation: spin 1s linear infinite; margin: 0 auto 1rem; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .error { background: #fce8e6; color: #d93025; padding: 1rem; border-radius: 8px; margin: 1rem 0; }
+    </style>
 </head>
 <body>
-
-  <div class="page-container">
     <header>
-      <h1>Agentic RAG Search</h1>
-      <p>Query with real-time data from multiple sources</p>
+        <h1>🔍 Agentic RAG</h1>
+        <p>AI Research Assistant with Real-Time Tools</p>
     </header>
 
-    <main class="search-form">
-      <h2>Search</h2>
+    <main>
+        <div class="card">
+            <div class="input-group">
+                <select id="provider">
+                    <option value="groq">Groq (Free tier)</option>
+                    <option value="together">Together AI</option>
+                    <option value="openai">OpenAI (gpt-4o-mini)</option>
+                    <option value="gemini">Google Gemini</option>
+                    <option value="ollama">Ollama (Local only)</option>
+                </select>
+                <input type="text" id="model" placeholder="Model (optional, overrides default)">
+                <button type="button" id="new-chat" class="secondary">New Chat</button>
+            </div>
+            <div class="input-group">
+                <input type="text" id="query" placeholder="Ask a question... (e.g., 'What is AAPL stock price?' or 'What does our AI strategy say about GPU budget?')">
+                <button id="submit">Ask</button>
+            </div>
+            <div class="examples">
+                <span class="example" data-q="What is the current price of AAPL?">AAPL stock price</span>
+                <span class="example" data-q="What does our AI strategy document say about adoption phases?">AI strategy adoption</span>
+                <span class="example" data-q="What is NVDA's price and what does our strategy say about GPU spending?">NVDA + strategy</span>
+                <span class="example" data-q="Give me background on transformer neural networks">Transformers (Wikipedia)</span>
+            </div>
+        </div>
 
-      <form id="search-form" class="form-group input">
-        <input type="text" id="query" placeholder="Enter your search query...">
-        <select id="provider">
-          <option value="gemini">Gemini</option>
-          <option value="tavily">Tavily</option>
-          <option value="openweather">OpenWeather</option>
-        </select>
-        <button type="submit" class="btn">Search</button>
-      </form>
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>Thinking...</p>
+        </div>
 
-      <div class="form-group buttons">
-        <button type="button" class="btn" id="new-chat">New Search</button>
-      </div>
+        <div id="error" class="error" style="display: none;"></div>
+
+        <div class="card" id="result" style="display: none;">
+            <div class="response" id="response"></div>
+            <div class="sources" id="sources"></div>
+        </div>
     </main>
 
-    <section class="results" id="results">
-      <!-- Results rendered here -->
-    </section>
-  </div>
+    <script>
+        const API_BASE = '';
+        let threadId = crypto.randomUUID();
 
-  <script>
-    const API_BASE = '';
-    let threadId = crypto.randomUUID();
-
-    const form = document.getElementById('search-form');
-    const resultsEl = document.getElementById('results');
-    const newChatBtn = document.getElementById('new-chat');
-
-    newChatBtn.addEventListener('click', () => {
-      threadId = crypto.randomUUID();
-      form.reset();
-      resultsEl.innerHTML = '';
-    });
-
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-
-      const query = document.getElementById('query').value.trim();
-      if (!query) return;
-
-      const provider = document.getElementById('provider').value;
-
-      const submitBtn = form.querySelector('.btn');
-      submitBtn.disabled = true;
-
-      try {
-        const res = await fetch(`${API_BASE}/query`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            query,
-            provider,
-            thread_id: threadId
-          })
+        document.getElementById('submit').addEventListener('click', ask);
+        document.getElementById('new-chat').addEventListener('click', () => {
+            threadId = crypto.randomUUID();
+            document.getElementById('query').value = '';
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('result').style.display = 'none';
+        });
+        document.getElementById('query').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') ask();
+        });
+        document.querySelectorAll('.example').forEach(el => {
+            el.addEventListener('click', () => {
+                document.getElementById('query').value = el.dataset.q;
+                ask();
+            });
         });
 
-        const data = await res.json();
-
-        if (!res.ok) {
-          throw new Error(data.detail || 'Request failed');
+        function addMetaLine(container, label, value, color) {
+            const strong = document.createElement('strong');
+            strong.textContent = label + ' ';
+            if (color) strong.style.color = color;
+            container.appendChild(strong);
+            container.appendChild(document.createTextNode(value));
+            container.appendChild(document.createElement('br'));
         }
 
-        displayResults(data);
-      } catch (err) {
-        resultsEl.innerHTML = `
-          <div class="error">
-            <p>${err.message}</p>
-          </div>
-        `;
-      } finally {
-        submitBtn.disabled = false;
-      }
-    });
+        async function ask() {
+            const query = document.getElementById('query').value.trim();
+            if (!query) return;
 
-    function displayResults(data) {
-      resultsEl.innerHTML = '';
+            const provider = document.getElementById('provider').value;
+            const model = document.getElementById('model').value.trim() || undefined;
 
-      // Create result cards in asymmetric grid
-      const cards = [];
+            document.getElementById('submit').disabled = true;
+            document.getElementById('loading').classList.add('show');
+            document.getElementById('error').style.display = 'none';
+            document.getElementById('result').style.display = 'none';
 
-      // Primary result
-      const primaryCard = document.createElement('div');
-      primaryCard.className = 'result-card';
-      primaryCard.innerHTML = `
-        <div class="result-header">
-          <h3>${escapeHtml(data.query || 'Result')}</h3>
-          <span>${data.provider || 'Unknown provider'}</span>
-        </div>
-        <div class="result-content">
-          <p>${formatContent(data.formatted || '')}</p>
-        </div>
-        <div class="result-meta">
-          Tools: ${(data.tools_used || []).join(', ') || 'none'}
-        </div>
-      `;
-      cards.push(primaryCard);
+            try {
+                const res = await fetch(`${API_BASE}/query`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        query,
+                        provider,
+                        model,
+                        reindex: false,
+                        memory: true,
+                        thread_id: threadId
+                    })
+                });
 
-      // API-specific info blocks
-      if (data.sources && data.sources.length) {
-        const sourcesTag = document.createElement('div');
-        sourcesTag.className = 'tags';
-        data.sources.slice(0, 5).forEach(src => {
-          const tag = document.createElement('span');
-          tag.className = 'tag';
-          tag.textContent = src;
-          sourcesTag.appendChild(tag);
-        });
-        primaryCard.querySelector('.result-content').appendChild(sourcesTag);
-      }
+                const data = await res.json();
 
-      // API info bento grid
-      const apiGrid = document.createElement('div');
-      apiGrid.className = 'api-info';
+                if (!res.ok) {
+                    throw new Error(data.detail || 'Request failed');
+                }
 
-      if (data.provider && data.model) {
-        const providerBlock = document.createElement('div');
-        providerBlock.className = 'api-block';
-        providerBlock.innerHTML = `<h3>Provider</h3><p>${data.provider} (${data.model})</p>`;
-        apiGrid.appendChild(providerBlock);
-      }
+                if (data.thread_id) {
+                    threadId = data.thread_id;
+                }
 
-      if (data.tools_used && data.tools_used.length) {
-        const toolsBlock = document.createElement('div');
-        toolsBlock.className = 'api-block';
-        toolsBlock.innerHTML = `<h3>Tools Used</h3><p>${data.tools_used.join(', ')}</p>`;
-        apiGrid.appendChild(toolsBlock);
-      }
+                document.getElementById('response').textContent = data.formatted;
 
-      if (data.tools_failed && data.tools_failed.length) {
-        const failedBlock = document.createElement('div');
-        failedBlock.className = 'api-block';
-        failedBlock.style.borderColor = '#e8e8e8';
-        failedBlock.innerHTML = `<h3>Tools Failed</h3><p>${data.tools_failed.join(', ')}</p>`;
-        apiGrid.appendChild(failedBlock);
-      }
+                const sourcesEl = document.getElementById('sources');
+                sourcesEl.innerHTML = '';
+                addMetaLine(sourcesEl, 'Provider:', `${data.provider} (${data.model})`);
+                addMetaLine(sourcesEl, 'Tools used:', (data.tools_used || []).join(', ') || 'none');
+                if (data.tools_failed && data.tools_failed.length) {
+                    addMetaLine(sourcesEl, 'Tools failed:', data.tools_failed.join(', '), '#d93025');
+                }
+                if (data.sources && data.sources.length) {
+                    addMetaLine(sourcesEl, 'Sources:', data.sources.join(', '));
+                }
 
-      cards.push(apiGrid);
-
-      // Append all cards
-      cards.forEach(card => resultsEl.appendChild(card));
-    }
-
-    function escapeHtml(text) {
-      const div = document.createElement('div');
-      div.textContent = text;
-      return div.innerHTML;
-    }
-
-    function formatContent(content) {
-      if (!content) return 'No results found.';
-      return content
-        .replace(/\n/g, '<br>');
-    }
-  </script>
+                document.getElementById('result').style.display = 'block';
+            } catch (err) {
+                document.getElementById('error').textContent = err.message;
+                document.getElementById('error').style.display = 'block';
+            } finally {
+                document.getElementById('submit').disabled = false;
+                document.getElementById('loading').classList.remove('show');
+            }
+        }
+    </script>
 </body>
 </html>
