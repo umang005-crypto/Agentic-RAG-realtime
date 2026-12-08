@@ -235,7 +235,7 @@ def _get_embeddings_client() -> Tuple[str, Any]:
         try:
             from langchain_google_genai import GoogleGenerativeAIEmbeddings
             return "gemini", GoogleGenerativeAIEmbeddings(
-                model="models/text-embedding-004", google_api_key=gemini_key
+                model="models/text-embedding-003", google_api_key=gemini_key
             )
         except Exception as exc:
             logger.warning("GoogleGenerativeAIEmbeddings unavailable: %s", exc)
