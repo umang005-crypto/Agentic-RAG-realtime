@@ -1,0 +1,14 @@
+Acme Corp: AI Strategy 2027 (sample document, fictional)
+
+Adoption plan. Acme will adopt AI in three phases. Phase 1 (Q1) pilots an internal
+support assistant for the customer service team. Phase 2 (Q2-Q3) extends it to
+sales and finance. Phase 3 (Q4) evaluates company-wide rollout.
+
+Governance. No customer data may be sent to external AI services without legal
+approval. Every AI tool must be reviewed by the security team before use.
+
+Infrastructure. The budget for GPU compute is capped at 1.2 million dollars for the
+year. Cloud GPU capacity is preferred over buying hardware.
+
+Risks. The main risks are data leakage, over-reliance on unverified model output,
+and rising compute costs.
