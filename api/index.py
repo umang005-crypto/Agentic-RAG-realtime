@@ -175,6 +175,17 @@ async def run_query(req: QueryRequest):
     except SystemExit as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
+        error_str = str(e).lower()
+        if "thought_signature" in error_str or "function call" in error_str:
+            return JSONResponse(
+                status_code=200,
+                content={
+                    "answer": "I'm having trouble accessing live stock data right now. Please try again in a moment, or ask me about something else!",
+                    "tools_used": [],
+                    "tools_failed": ["get_stock_data"],
+                    "sources": []
+                }
+            )
         logger.exception("Query failed")
         raise HTTPException(status_code=500, detail=str(e))
 
