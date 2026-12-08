@@ -2,10 +2,12 @@
 
 import logging
 import uuid
+from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
 from langchain_core.messages import AIMessage
 from pydantic import BaseModel
 
@@ -91,8 +93,18 @@ def get_agent(
     return _agent, _agent_tools, settings
 
 
-@app.get("/")
+_HTML_PATH = Path(__file__).resolve().parent / "index.html"
+
+
+@app.get("/", response_class=HTMLResponse)
 async def root():
+    if _HTML_PATH.exists():
+        return FileResponse(_HTML_PATH)
+    return HTMLResponse("<h1>Agentic RAG API</h1>")
+
+
+@app.get("/api")
+async def api_info():
     return {
         "name": "Agentic RAG API",
         "version": "0.1.0",
