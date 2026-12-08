@@ -1,6 +1,7 @@
 """src/pipeline.py — builds the whole agent from settings (used by main.py and evals)."""
 
 import os
+from asyncio import timeout
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
@@ -46,7 +47,7 @@ def load_settings(kb_dir: Optional[str] = None, model: Optional[str] = None, pro
         llm_api_key = _env("GEMINI_API_KEY")
         if not llm_api_key:
             raise SystemExit("[ERROR] GEMINI_API_KEY is required. Add it to your .env file.")
-        default_model = "gemini-1.5-flash"
+        default_model = "gemini-3.5-flash"
         llm_base_url = None
     elif llm_provider == "groq":
         llm_api_key = _env("GROQ_API_KEY")
@@ -124,6 +125,9 @@ def _create_llm(settings: Settings):
             model=settings.llm_model,
             temperature=0,
             google_api_key=settings.llm_api_key,
+            timeout=20,
+            max_retries=1,
+            transport="rest",
         )
     raise ValueError(f"Unsupported LLM provider: {settings.llm_provider}")
 
