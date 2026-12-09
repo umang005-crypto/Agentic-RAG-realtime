@@ -177,7 +177,7 @@ async def run_query(req: QueryRequest):
     except Exception as e:
         error_str = str(e).lower()
         # Check for specific known error types first
-        if "thought_signature" in error_str or "function call" in error_str:
+        if "thought_signature" in error_str and "get_stock_data" in error_str:
             return JSONResponse(
                 status_code=200,
                 content={
