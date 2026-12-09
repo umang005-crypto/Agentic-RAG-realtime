@@ -161,7 +161,8 @@ class LocalVectorStore:
                 scored.sort(key=lambda pair: pair[1])
                 return scored[:k]
             except Exception as exc:
-                logger.warning("Query embedding failed (%s); falling back to lexical match.", exc)
+                logger.warning("Query embedding failed: %s", type(exc).__name__)
+                raise RuntimeError("Query embedding failed") from exc
 
         # TF-IDF search
         q_tokens = _tokenize(query)
@@ -231,14 +232,15 @@ def _get_embeddings_client() -> Tuple[str, Any]:
             logger.warning("OpenAIEmbeddings unavailable: %s", exc)
 
     gemini_key = _env_key("GEMINI_API_KEY")
-    if gemini_key:
+    gemini_embed_model = os.getenv("GEMINI_EMBEDDING_MODEL", "").strip()
+    if gemini_key and gemini_embed_model:
         try:
             from langchain_google_genai import GoogleGenerativeAIEmbeddings
             return "gemini", GoogleGenerativeAIEmbeddings(
-                model="models/text-embedding-003", google_api_key=gemini_key
+                model=gemini_embed_model, google_api_key=gemini_key
             )
         except Exception as exc:
-            logger.warning("GoogleGenerativeAIEmbeddings unavailable: %s", exc)
+            logger.warning("GoogleGenerativeAIEmbeddings unavailable: %s", type(exc).__name__)
 
     together_key = _env_key("TOGETHER_API_KEY")
     if together_key:
@@ -262,7 +264,7 @@ def _is_skipped_path(path: Path) -> bool:
 def _fingerprint(kb_dir: Path, mode: str) -> str:
     """Compute a hash of all source files and index mode to detect changes."""
     hasher = hashlib.md5()
-    hasher.update(mode.encode("utf-8"))
+    hasher.update(f"v2|{mode}|800|120|{os.getenv('GEMINI_EMBEDDING_MODEL', '')}".encode("utf-8"))
     for path in sorted(kb_dir.rglob("*")):
         if not path.is_file() or _is_skipped_path(path):
             continue
